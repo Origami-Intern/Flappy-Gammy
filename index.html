@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Flappy Gami</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%23ffcc00' stroke='%23000'/%3E%3Ctext x='32' y='40' text-anchor='middle' font-size='28' font-family='Arial' fill='%23000'%3EFG%3C/text%3E%3C/svg%3E" />
+    <style>
+      html, body {
+        margin: 0;
+        padding: 0;
+        background: #222;
+        color: #fff;
+        font-family: system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, "Apple Color Emoji", "Segoe UI Emoji";
+      }
+      .container {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 100vh;
+      }
+      /* Root that contains the fixed-size canvas and overlays */
+      #game-root {
+        width: 720px;
+        height: 1280px;
+        position: relative;
+        overflow: hidden;
+        background: #1f1f21;
+        /* Optional rounded corners when viewing on desktop */
+        border-radius: 12px;
+        box-shadow: 0 8px 32px rgba(0,0,0,0.5);
+      }
+      /* Make p5 canvas fit this root exactly */
+      #game-root canvas {
+        position: absolute;
+        inset: 0;
+        z-index: 0;
+      }
+      /* In-game HUD */
+      #hud-overlay {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 100%;
+        padding-top: 18px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 12px;
+        z-index: 3;
+        pointer-events: none;
+        opacity: 0;
+        transition: opacity 180ms ease;
+      }
+      #hud-overlay.visible { opacity: 1; }
+      .hud-score-label {
+        font-weight: 800;
+        font-size: 22px;
+        letter-spacing: 3px;
+        color: #ffffff;
+        text-shadow: 0 2px 0 rgba(0,0,0,0.35);
+      }
+      .hud-score-digits { display: inline-flex; align-items: center; gap: 4px; }
+      .hud-score-digits img.hud-digit { height: 42px; width: auto; display: block; }
+      .hud-digit.fallback { width: auto; height: auto; color: #fff; font-size: 36px; font-weight: 800; text-shadow: 0 2px 0 rgba(0,0,0,0.35); }
+      /* LOADING overlay (visible until setup runs) */
+      #loading-overlay {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: radial-gradient(80% 80% at 50% 50%, rgba(255,255,255,0.06) 0%, rgba(0,0,0,0.65) 60%, rgba(0,0,0,0.85) 100%);
+        z-index: 3;
+        transition: opacity 220ms ease;
+      }
+      #loading-overlay.hidden { opacity: 0; pointer-events: none; }
+      .loading-inner {
+        text-align: center;
+        font-weight: 700;
+        letter-spacing: 0.5px;
+      }
+      .loading-title {
+        font-size: 32px;
+        margin-bottom: 8px;
+      }
+      .loading-sub {
+        font-size: 16px;
+        opacity: 0.8;
+      }
+      /* START overlay */
+      #start-overlay {
+        position: absolute;
+        inset: 0;
+        pointer-events: none; /* Let taps reach the canvas to start */
+        z-index: 2;
+        opacity: 1;
+        transition: opacity 260ms ease;
+      }
+      #start-overlay.hidden { opacity: 0; }
+      #start-overlay.no-bgs .start-layer { display: none; }
+
+      /* GAME OVER overlay */
+      #gameover-overlay {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: flex-start;
+        padding-top: 160px;
+        z-index: 4;
+        pointer-events: auto;
+        opacity: 0;
+        transition: opacity 240ms ease;
+      }
+      #gameover-overlay.visible { opacity: 1; }
+      .go-title {
+        font-size: 88px;
+        font-weight: 800;
+        color: #ff5a5a;
+        letter-spacing: 4px;
+        text-align: center;
+        margin-bottom: 24px;
+        text-shadow:
+          -3px -3px 0 #fff,
+           3px -3px 0 #fff,
+          -3px  3px 0 #fff,
+           3px  3px 0 #fff,
+           0   8px 0 rgba(0,0,0,0.35);
+      }
+      .go-title img { width: 100%; height: auto; display: block; }
+      .go-title .fallback { display: none; }
+      .go-stats {
+        width: 80%;
+        max-width: 520px;
+        display: grid;
+        grid-template-columns: 1fr auto;
+        row-gap: 16px;
+        column-gap: 18px;
+        align-items: center;
+        margin: 16px 0 40px;
+        font-size: 34px;
+      }
+      .go-label { color: #d8f09a; font-weight: 700; }
+      .go-value { color: #ffffff; font-weight: 800; }
+      .go-value img { height: 42px; width: auto; display: inline-block; }
+      .go-value .fallback { display: none; }
+      .go-restart {
+        width: 160px;
+        height: 80px;
+        border: none;
+        border-radius: 16px;
+        background: transparent;
+        position: relative;
+        cursor: pointer;
+      }
+      .go-restart:active { transform: translateY(2px); }
+      .go-restart img {
+        width: 100%;
+        height: 100%;
+        display: block;
+      }
+      /* Background layers (from back to front) */
+      .start-layer {
+        position: absolute;
+        left: 0;
+        width: 100%;
+        background-repeat: no-repeat;
+        background-size: cover;
+        background-position: center;
+      }
+      .start-layer.sky { top: 0; height: 100%; background-image: url('assets/start_sky.png'); z-index: 0; }
+      .start-layer.mid { bottom: 160px; height: 520px; background-image: url('assets/start_mid.png'); z-index: 1; }
+      .start-layer.ground { bottom: 0; height: 220px; background-image: url('assets/start_ground.png'); z-index: 2; }
+
+      /* Title */
+      .start-title {
+        position: absolute;
+        left: 50%;
+        top: 18%;
+        transform: translate(-50%, -50%);
+        width: 420px;
+        height: auto;
+        filter: drop-shadow(0 4px 0 rgba(0,0,0,0.35));
+      }
+      .start-title img { width: 100%; height: auto; display: block; }
+      .start-title .fallback {
+        display: none;
+        width: 100%;
+        text-align: center;
+        font-size: 92px;
+        font-weight: 800;
+        color: #e6fbff;
+        letter-spacing: 2px;
+        /* Outline via text-shadow */
+        text-shadow:
+          -2px -2px 0 #0bbcd6,
+           2px -2px 0 #0bbcd6,
+          -2px  2px 0 #0bbcd6,
+           2px  2px 0 #0bbcd6,
+           0  6px 0 rgba(0,0,0,0.35);
+      }
+      .start-prompt {
+        position: absolute;
+        left: 50%;
+        top: 56%;
+        transform: translateX(-50%);
+        font-size: 28px;
+        letter-spacing: 0.5px;
+        font-weight: 700;
+        color: #ffffff;
+        text-shadow: 0 2px 0 rgba(0,0,0,0.35);
+        opacity: 0.94;
+        animation: pulse 1.6s ease-in-out infinite;
+        white-space: nowrap;
+      }
+      @keyframes pulse {
+        0%, 100% { opacity: 0.94; transform: translateX(-50%) scale(1.0); }
+        50% { opacity: 0.55; transform: translateX(-50%) scale(0.98); }
+      }
+    </style>
+    <!-- p5.js from CDN -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.9.0/p5.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+    <script src="sketch.js"></script>
+  </head>
+  <body>
+    <div class="container">
+      <div id="game-root">
+        <!-- p5.js canvas will be injected here via parent('#game-root') -->
+        <div id="loading-overlay">
+          <div class="loading-inner">
+            <div class="loading-title">Loading…</div>
+            <div class="loading-sub">Fetching sprites and sounds</div>
+          </div>
+        </div>
+        <div id="start-overlay">
+          <div class="start-layer sky"></div>
+          <div class="start-layer mid"></div>
+          <div class="start-layer ground"></div>
+          <div class="start-title" aria-label="Flappy Gami">
+            <img id="start-title-img" src="assets/title.png" alt="Flappy Gami" onerror="this.style.display='none'; this.nextElementSibling.style.display='block';" />
+            <div class="fallback">Flappy Gami</div>
+          </div>
+          <div class="start-prompt">Tap anywhere to start</div>
+        </div>
+
+        <div id="hud-overlay" aria-live="polite">
+          <div class="hud-score-label">FODL</div>
+          <div id="score-digits" class="hud-score-digits"></div>
+        </div>
+
+        <div id="gameover-overlay" aria-live="polite">
+          <div class="go-title">
+            <img id="go-title-img" src="assets/gameover.png" alt="GAME OVER" onerror="this.style.display='none'; this.nextElementSibling.style.display='block';" />
+            <div class="fallback">GAME<br/>OVER</div>
+          </div>
+          <div class="go-stats">
+            <div class="go-label">Fodled:</div>
+            <div id="go-score" class="go-value">
+              <img src="assets/digit_0.png" alt="0" onerror="this.style.display='none'; this.nextElementSibling.style.display='block';" />
+              <span class="fallback">0</span>
+            </div>
+            <div class="go-label">Best Fodl:</div>
+            <div id="go-best" class="go-value">
+              <img src="assets/digit_0.png" alt="0" onerror="this.style.display='none'; this.nextElementSibling.style.display='block';" />
+              <span class="fallback">0</span>
+            </div>
+          </div>
+          <button id="go-restart" class="go-restart" type="button" aria-label="Play again">
+            <img src="assets/play_button.png" alt="Play" />
+          </button>
+        </div>
+      </div>
+    </div>
+  </body>
+  </html>
+
+
